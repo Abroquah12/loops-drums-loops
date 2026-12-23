@@ -22,7 +22,8 @@ type Studio = {
   reset: (slug: string) => void;
   setVolume: (v: number) => void;
   toggleSaved: (slug: string) => void;
-  download: (slug: string, kind: "wav" | "mid", bars: number) => void;
+  /** `minutes` names the file and, for WAV, lets the end ring out instead of looping. */
+  download: (slug: string, kind: "wav" | "mid", bars: number, minutes?: number) => void;
 };
 
 const Context = createContext<Studio | null>(null);
@@ -137,12 +138,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         player.setVolume(v);
       },
       toggleSaved: (s) => setSaved((l) => (l.includes(s) ? l.filter((x) => x !== s) : [...l, s])),
-      download: async (s, kind, bars) => {
+      download: async (s, kind, bars, minutes) => {
         const loop = get(s);
-        const file = `${s}-${loop.bpm}bpm-${bars}bar.${kind}`;
+        const length = minutes ? `${minutes}min` : `${bars}bar`;
+        const file = `${s}-${loop.bpm}bpm-${length}.${kind}`;
         try {
           say(`Preparing ${file}`);
-          await saveFile(kind === "wav" ? await renderWav(loop, bars) : renderMidi(loop, bars), file);
+          await saveFile(kind === "wav" ? await renderWav(loop, bars, !minutes) : renderMidi(loop, bars), file);
           say(`Downloaded ${file}`);
         } catch {
           say(`${file} was not downloaded. Try again.`);

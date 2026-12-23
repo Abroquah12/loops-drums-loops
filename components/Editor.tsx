@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { KITS, MY_LOOP, PERC_LABEL, PERCS, TRACKS, trackLabel, type Kit, type Perc } from "@/lib/loops";
+import { barSeconds, KITS, MY_LOOP, PERC_LABEL, PERCS, TRACKS, trackLabel, type Kit, type Perc } from "@/lib/loops";
 import { Drum } from "./Drum";
 import { Icon } from "./Icons";
 import { useStep, useStudio } from "./Studio";
@@ -19,6 +19,13 @@ function Counter({ steps, live }: { steps: number; live: boolean }) {
   );
 }
 
+const LOOP_BARS = [1, 2, 4, 8];
+const BEAT_MINUTES = [1, 2, 3, 5];
+const MAX_MINUTES = 10;
+
+/** 3.5 -> "3:30" */
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
+
 /** Full step editor for one loop: used on every loop page and on /make. */
 export function Editor({ slug }: { slug: string }) {
   const s = useStudio();
@@ -27,7 +34,14 @@ export function Editor({ slug }: { slug: string }) {
   const live = s.current.slug === slug && s.playing;
   const saved = s.saved.includes(slug);
   const steps = loop.pattern.kick.length;
-  const [bars, setBars] = useState(4);
+  // Length is either "b4" (a seamless loop of 4 bars), "m3" (a 3 minute beat) or "custom".
+  const [length, setLength] = useState("b4");
+  const [customMinutes, setCustomMinutes] = useState(4);
+  const minutes = length === "custom" ? customMinutes : length[0] === "m" ? +length.slice(1) : 0;
+  // A beat always ends on a whole bar, so round the minutes to the nearest bar at this tempo.
+  const bars = minutes ? Math.max(1, Math.round((minutes * 60) / barSeconds(loop))) : +length.slice(1);
+  const seconds = bars * barSeconds(loop) + (minutes ? 1 : 0); // a beat keeps a second of ring-out
+  const megabytes = (seconds * 44100 * 4) / 1_000_000;
 
   // Opening a loop loads it into the player, but never cuts off one that is playing.
   const { select } = s;
@@ -100,13 +114,40 @@ export function Editor({ slug }: { slug: string }) {
         <div className="export">
           <h2>Download</h2>
           <label>Length
-            <select id="bars" value={bars} onChange={(e) => setBars(+e.target.value)}>
-              {[1, 2, 4, 8].map((b) => <option key={b} value={b}>{b === 1 ? "1 bar" : `${b} bars`}</option>)}
+            <select id="length" value={length} onChange={(e) => setLength(e.target.value)}>
+              <optgroup label="Seamless loop">
+                {LOOP_BARS.map((b) => <option key={b} value={`b${b}`}>{b === 1 ? "1 bar" : `${b} bars`}</option>)}
+              </optgroup>
+              <optgroup label="Full beat">
+                {BEAT_MINUTES.map((m) => <option key={m} value={`m${m}`}>{m === 1 ? "1 minute" : `${m} minutes`}</option>)}
+                <option value="custom">Choose minutes…</option>
+              </optgroup>
             </select>
           </label>
-          <button className="solid" onClick={() => s.download(slug, "wav", bars)}><Icon name="down" />Download WAV</button>
-          <button className="outline" onClick={() => s.download(slug, "mid", bars)}><Icon name="down" />Download MIDI</button>
-          <p>The WAV is 16-bit, 44.1 kHz stereo and repeats without a gap. Your changes are included.</p>
+          {length === "custom" && (
+            <label>Minutes
+              <input
+                id="minutes"
+                type="number"
+                min="0.5"
+                max={MAX_MINUTES}
+                step="0.5"
+                value={customMinutes}
+                onChange={(e) => setCustomMinutes(Math.min(MAX_MINUTES, Math.max(0.5, +e.target.value || 0.5)))}
+              />
+            </label>
+          )}
+          <button className="solid" onClick={() => s.download(slug, "wav", bars, minutes || undefined)}><Icon name="down" />Download WAV</button>
+          <button className="outline" onClick={() => s.download(slug, "mid", bars, minutes || undefined)}><Icon name="down" />Download MIDI</button>
+          <p className="export-length" aria-live="polite">
+            {clock(seconds)} long, {bars === 1 ? "1 bar" : `${bars} bars`} at {loop.bpm} BPM. The WAV is about {megabytes < 10 ? megabytes.toFixed(1) : Math.round(megabytes)} MB.
+          </p>
+          <p>
+            {minutes
+              ? `A full beat plays your loop for about ${minutes === 1 ? "a minute" : `${minutes} minutes`}, rounded to a whole bar, and lets the last hits ring out. Up to ${MAX_MINUTES} minutes.`
+              : "A seamless loop repeats without a gap, ready to drop into a DAW."}{" "}
+            The WAV is 16-bit, 44.1 kHz stereo. Your changes are included.
+          </p>
         </div>
       </div>
     </section>

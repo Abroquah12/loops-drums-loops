@@ -270,8 +270,12 @@ export const player = new Player();
 
 /* ---------- export ---------- */
 
-/** Render a loop to a 16-bit stereo WAV that repeats without a gap. */
-export async function renderWav(loop: Loop, bars: number): Promise<Blob> {
+/**
+ * Render a loop to a 16-bit stereo WAV. With `seamless` (the default) the file
+ * repeats without a gap; without it, the last hits ring out and fade at the end,
+ * which suits a full-length beat.
+ */
+export async function renderWav(loop: Loop, bars: number, seamless = true): Promise<Blob> {
   const rate = 44100;
   const length = Math.round(barSeconds(loop) * bars * rate);
   const tail = rate; // one second for the last hits to ring out
@@ -284,9 +288,17 @@ export async function renderWav(loop: Loop, bars: number): Promise<Blob> {
         if (v) hit(ctx, sat.input, loop, t, v, bar * barSeconds(loop) + stepTime(loop, i));
       });
   const all = (await ctx.startRendering()).getChannelData(0);
-  const out = all.slice(0, length);
-  // Fold the ring-out back over the start: this is what makes the loop seamless.
-  for (let i = 0; i < tail; i++) out[i % length] += all[length + i];
+  let out: Float32Array;
+  if (seamless) {
+    out = all.slice(0, length);
+    // Fold the ring-out back over the start: this is what makes the loop seamless.
+    for (let i = 0; i < tail; i++) out[i % length] += all[length + i];
+  } else {
+    out = all;
+    // A short fade so the file never ends on a click.
+    const fade = Math.round(rate * 0.05);
+    for (let i = 0; i < fade; i++) out[out.length - 1 - i] *= i / fade;
+  }
   let peak = 0;
   for (const s of out) peak = Math.max(peak, Math.abs(s));
   return encodeWav(out, peak ? 0.94 / peak : 1, rate);
