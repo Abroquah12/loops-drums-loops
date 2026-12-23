@@ -61,11 +61,9 @@ export function Drum({
         const el = svg.current;
         const step = player.getStep();
         if (!el || step < 0) return;
-        gsap.fromTo(
-          el.querySelectorAll(`[data-hit="${step}"]`),
-          { scale: 1.1 },
-          { scale: 1, duration: 0.28, ease: "power2.out", overwrite: true },
-        );
+        const pads = el.querySelectorAll(`[data-hit="${step}"]`);
+        // Silent steps have no pads, and GSAP warns about empty targets.
+        if (pads.length) gsap.fromTo(pads, { scale: 1.1 }, { scale: 1, duration: 0.28, ease: "power2.out", overwrite: true });
         const kick = latest.current.pattern.kick[step];
         if (kick)
           gsap.fromTo(el, { scale: 1 + kick * 0.035 }, { scale: 1, duration: 0.3, ease: "power3.out", overwrite: "auto" });
